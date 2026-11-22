@@ -41,6 +41,16 @@ try
             options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
         });
 
+    builder.Services.AddCors(options =>
+    {
+        options.AddDefaultPolicy(policy =>
+        {
+            policy.AllowAnyOrigin()
+                  .AllowAnyMethod()
+                  .AllowAnyHeader();
+        });
+    });
+
     builder.Services.AddDbContext<AppDbContext>(options =>
         options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
@@ -72,6 +82,8 @@ try
     app.UseMiddleware<ExceptionMiddleware>();
 
     app.UseSerilogRequestLogging();
+
+    app.UseCors();
 
     app.UseHttpsRedirection();
     app.UseAuthentication();
