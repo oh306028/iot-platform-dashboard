@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { deviceService } from '../services/deviceService';
 import { measurementService } from '../services/measurementService';
-import type { Device, Measurement, CreateMeasurementRequest, MetricType, PagedResult } from '../types/api';
+import { MeasurementChart } from '../components/MeasurementChart';
+import type { Device, Measurement, CreateMeasurementRequest, MetricType, PagedResult, MeasurementChartPoint } from '../types/api';
 import {
   Cpu,
   ArrowLeft,
@@ -17,7 +18,9 @@ import {
   Layers,
   ChevronLeft,
   ChevronRight,
-  Filter
+  Filter,
+  LineChart,
+  RefreshCw
 } from 'lucide-react';
 
 export const DeviceDetailsPage: React.FC = () => {
@@ -34,6 +37,11 @@ export const DeviceDetailsPage: React.FC = () => {
   const [pageSize, setPageSize] = useState<number>(10);
   const [selectedMetric, setSelectedMetric] = useState<string>('');
 
+  const [chartMetric, setChartMetric] = useState<MetricType>('Temperature');
+  const [chartLimit, setChartLimit] = useState<number>(50);
+  const [chartPoints, setChartPoints] = useState<MeasurementChartPoint[]>([]);
+  const [chartLoading, setChartLoading] = useState<boolean>(false);
+
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [newMetricType, setNewMetricType] = useState<MetricType>('Temperature');
   const [newValue, setNewValue] = useState<number>(22.5);
@@ -49,6 +57,16 @@ export const DeviceDetailsPage: React.FC = () => {
     BatteryLevel: '%',
     AirQuality: 'AQI',
     PowerConsumption: 'W',
+  };
+
+  const metricLabels: Record<MetricType, string> = {
+    Temperature: 'Temperatura',
+    Humidity: 'Wilgotność',
+    Pressure: 'Ciśnienie',
+    Voltage: 'Napięcie',
+    BatteryLevel: 'Poziom baterii',
+    AirQuality: 'Jakość powietrza',
+    PowerConsumption: 'Zużycie energii',
   };
 
   const getMetricIcon = (type: MetricType) => {
@@ -80,6 +98,20 @@ export const DeviceDetailsPage: React.FC = () => {
     }
   };
 
+  const fetchChartData = async () => {
+    try {
+      setChartLoading(true);
+      const data = await measurementService.getChartData(deviceId, chartMetric, {
+        limit: chartLimit,
+      });
+      setChartPoints(data);
+    } catch {
+      setChartPoints([]);
+    } finally {
+      setChartLoading(false);
+    }
+  };
+
   const fetchHistory = async () => {
     try {
       const paged = await measurementService.getByDevice(deviceId, {
@@ -97,6 +129,12 @@ export const DeviceDetailsPage: React.FC = () => {
       fetchData();
     }
   }, [deviceId]);
+
+  useEffect(() => {
+    if (deviceId) {
+      fetchChartData();
+    }
+  }, [deviceId, chartMetric, chartLimit]);
 
   useEffect(() => {
     if (deviceId) {
@@ -124,6 +162,9 @@ export const DeviceDetailsPage: React.FC = () => {
       setIsAddModalOpen(false);
       fetchData();
       fetchHistory();
+      if (newMetricType === chartMetric) {
+        fetchChartData();
+      }
     } catch (err: any) {
       setAddError(err.message || 'Nie udało się dodać pomiaru.');
     } finally {
@@ -217,7 +258,12 @@ export const DeviceDetailsPage: React.FC = () => {
               return (
                 <div
                   key={m.id}
-                  className={`p-5 rounded-2xl border transition-all ${
+                  onClick={() => setChartMetric(m.metricType)}
+                  className={`p-5 rounded-2xl border transition-all cursor-pointer hover:border-cyan-500/60 ${
+                    chartMetric === m.metricType
+                      ? 'ring-2 ring-cyan-400/50 '
+                      : ''
+                  } ${
                     isCritTemp
                       ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
                       : isHighTemp
@@ -235,14 +281,79 @@ export const DeviceDetailsPage: React.FC = () => {
                     <span className="text-3xl font-extrabold tracking-tight text-white">{m.value}</span>
                     <span className="text-sm font-medium text-slate-400">{m.unit}</span>
                   </div>
-                  <div className="mt-3 pt-3 border-t border-slate-700/40 text-[11px] text-slate-400">
-                    Ostatni odczyt: {new Date(m.timestamp).toLocaleTimeString('pl-PL')}
+                  <div className="mt-3 pt-3 border-t border-slate-700/40 text-[11px] text-slate-400 flex justify-between items-center">
+                    <span>{new Date(m.timestamp).toLocaleTimeString('pl-PL')}</span>
+                    {chartMetric === m.metricType && (
+                      <span className="text-cyan-400 text-[10px] font-semibold">Aktywny na wykresie</span>
+                    )}
                   </div>
                 </div>
               );
             })}
           </div>
         )}
+      </div>
+
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          <div>
+            <h2 className="text-lg font-bold text-white flex items-center space-x-2">
+              <LineChart className="w-5 h-5 text-cyan-400" />
+              <span>Wizualizacja Danych Telemetrycznych (Wykres)</span>
+            </h2>
+            <p className="text-xs text-slate-400 mt-1">
+              Oś X przedstawia czas pomiaru (UTC), a oś Y wybraną metrykę telemetryczną.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center space-x-2 bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-300">
+              <span className="text-slate-400 font-medium">Oś Y (Metryka):</span>
+              <select
+                value={chartMetric}
+                onChange={(e) => setChartMetric(e.target.value as MetricType)}
+                className="bg-transparent border-none text-cyan-300 font-semibold focus:outline-none cursor-pointer"
+              >
+                <option value="Temperature" className="bg-slate-800 text-slate-100">Temperatura</option>
+                <option value="Humidity" className="bg-slate-800 text-slate-100">Wilgotność</option>
+                <option value="Pressure" className="bg-slate-800 text-slate-100">Ciśnienie</option>
+                <option value="Voltage" className="bg-slate-800 text-slate-100">Napięcie</option>
+                <option value="BatteryLevel" className="bg-slate-800 text-slate-100">Poziom baterii</option>
+                <option value="AirQuality" className="bg-slate-800 text-slate-100">Jakość powietrza</option>
+                <option value="PowerConsumption" className="bg-slate-800 text-slate-100">Zużycie energii</option>
+              </select>
+            </div>
+
+            <div className="flex items-center space-x-2 bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-300">
+              <span className="text-slate-400 font-medium">Punkty:</span>
+              <select
+                value={chartLimit}
+                onChange={(e) => setChartLimit(Number(e.target.value))}
+                className="bg-transparent border-none text-slate-100 focus:outline-none cursor-pointer"
+              >
+                <option value={20} className="bg-slate-800 text-slate-100">Ostatnie 20</option>
+                <option value={50} className="bg-slate-800 text-slate-100">Ostatnie 50</option>
+                <option value={100} className="bg-slate-800 text-slate-100">Ostatnie 100</option>
+              </select>
+            </div>
+
+            <button
+              onClick={fetchChartData}
+              disabled={chartLoading}
+              title="Odśwież dane wykresu"
+              className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-xl border border-slate-700 transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${chartLoading ? 'animate-spin text-cyan-400' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        <MeasurementChart
+          data={chartPoints}
+          metricLabel={metricLabels[chartMetric] || chartMetric}
+          unit={metricUnits[chartMetric] || ''}
+          loading={chartLoading}
+        />
       </div>
 
       <div className="space-y-4">
@@ -270,6 +381,8 @@ export const DeviceDetailsPage: React.FC = () => {
                 <option value="Pressure" className="bg-slate-800 text-slate-100">Ciśnienie</option>
                 <option value="Voltage" className="bg-slate-800 text-slate-100">Napięcie</option>
                 <option value="BatteryLevel" className="bg-slate-800 text-slate-100">Bateria</option>
+                <option value="AirQuality" className="bg-slate-800 text-slate-100">Jakość powietrza</option>
+                <option value="PowerConsumption" className="bg-slate-800 text-slate-100">Zużycie energii</option>
               </select>
             </div>
 

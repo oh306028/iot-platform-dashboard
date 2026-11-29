@@ -1,5 +1,5 @@
 import { apiRequest } from './api';
-import type { Measurement, CreateMeasurementRequest, PagedResult } from '../types/api';
+import type { Measurement, CreateMeasurementRequest, PagedResult, MeasurementChartPoint, MetricType } from '../types/api';
 
 export const measurementService = {
   async getByDevice(
@@ -25,6 +25,24 @@ export const measurementService = {
 
   async getLatestByDevice(deviceId: number): Promise<Measurement[]> {
     return apiRequest<Measurement[]>(`/devices/${deviceId}/measurements/latest`);
+  },
+
+  async getChartData(
+    deviceId: number,
+    metricType: MetricType,
+    params: {
+      from?: string;
+      to?: string;
+      limit?: number;
+    } = {}
+  ): Promise<MeasurementChartPoint[]> {
+    const searchParams = new URLSearchParams();
+    searchParams.set('metricType', metricType);
+    if (params.from) searchParams.set('from', params.from);
+    if (params.to) searchParams.set('to', params.to);
+    if (params.limit) searchParams.set('limit', params.limit.toString());
+
+    return apiRequest<MeasurementChartPoint[]>(`/devices/${deviceId}/measurements/chart?${searchParams.toString()}`);
   },
 
   async create(deviceId: number, request: CreateMeasurementRequest): Promise<Measurement> {

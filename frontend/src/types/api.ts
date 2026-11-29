@@ -86,6 +86,14 @@ export interface Alert {
   createdAt: string;
 }
 
+export interface MeasurementChartPoint {
+  timestamp: string;
+  value: number;
+  unit: string;
+  metricType: MetricType;
+  metricTypeName: string;
+}
+
 export interface PagedResult<T> {
   items: T[];
   pageNumber: number;
