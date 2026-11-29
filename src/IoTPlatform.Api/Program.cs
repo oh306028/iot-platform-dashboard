@@ -31,7 +31,34 @@ Log.Logger = new LoggerConfiguration()
 
 try
 {
+    var envFilePath = Path.Combine(Directory.GetCurrentDirectory(), "..", "..", ".env");
+    if (!File.Exists(envFilePath))
+    {
+        envFilePath = Path.Combine(Directory.GetCurrentDirectory(), ".env");
+    }
+
+    if (File.Exists(envFilePath))
+    {
+        foreach (var line in File.ReadAllLines(envFilePath))
+        {
+            var trimmed = line.Trim();
+            if (string.IsNullOrWhiteSpace(trimmed) || trimmed.StartsWith("#")) continue;
+
+            var separatorIndex = trimmed.IndexOf('=');
+            if (separatorIndex > 0)
+            {
+                var key = trimmed.Substring(0, separatorIndex).Trim();
+                var val = trimmed.Substring(separatorIndex + 1).Trim();
+                if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(key)))
+                {
+                    Environment.SetEnvironmentVariable(key, val);
+                }
+            }
+        }
+    }
+
     var builder = WebApplication.CreateBuilder(args);
+    builder.Configuration.AddEnvironmentVariables();
 
     builder.Host.UseSerilog();
 
