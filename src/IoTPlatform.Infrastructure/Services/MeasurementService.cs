@@ -75,6 +75,45 @@ public class MeasurementService : IMeasurementService
         return _mapper.ToResponseList(latestMeasurements);
     }
 
+    public async Task<IEnumerable<MeasurementChartPointResponse>> GetChartDataAsync(
+        int deviceId,
+        MetricType metricType,
+        DateTime? from = null,
+        DateTime? to = null,
+        int limit = 100)
+    {
+        if (limit < 1)
+            limit = 100;
+        if (limit > 500)
+            limit = 500;
+
+        var query = _context.Measurements
+            .AsNoTracking()
+            .Where(m => m.DeviceId == deviceId && m.MetricType == metricType);
+
+        if (from.HasValue)
+            query = query.Where(m => m.Timestamp >= from.Value);
+
+        if (to.HasValue)
+            query = query.Where(m => m.Timestamp <= to.Value);
+
+        var points = await query
+            .OrderByDescending(m => m.Timestamp)
+            .Take(limit)
+            .OrderBy(m => m.Timestamp)
+            .Select(m => new MeasurementChartPointResponse
+            {
+                Timestamp = m.Timestamp,
+                Value = m.Value,
+                Unit = m.Unit,
+                MetricType = m.MetricType,
+                MetricTypeName = m.MetricType.GetDisplayName()
+            })
+            .ToListAsync();
+
+        return points;
+    }
+
     public async Task<MeasurementResponse> CreateAsync(int deviceId, CreateMeasurementRequest request)
     {
         var device = await _context.Devices.FirstOrDefaultAsync(d => d.Id == deviceId);

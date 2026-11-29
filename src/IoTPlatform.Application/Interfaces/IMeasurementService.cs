@@ -16,5 +16,12 @@ public interface IMeasurementService
 
     Task<IEnumerable<MeasurementResponse>> GetLatestByDeviceIdAsync(int deviceId);
 
+    Task<IEnumerable<MeasurementChartPointResponse>> GetChartDataAsync(
+        int deviceId,
+        MetricType metricType,
+        DateTime? from = null,
+        DateTime? to = null,
+        int limit = 100);
+
     Task<MeasurementResponse> CreateAsync(int deviceId, CreateMeasurementRequest request);
 }

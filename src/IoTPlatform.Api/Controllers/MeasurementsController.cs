@@ -45,6 +45,18 @@ public class MeasurementsController : ControllerBase
         return Ok(latestMeasurements);
     }
 
+    [HttpGet("chart")]
+    public async Task<IActionResult> GetChartData(
+        int deviceId,
+        [FromQuery] MetricType metricType,
+        [FromQuery] DateTime? from = null,
+        [FromQuery] DateTime? to = null,
+        [FromQuery] int limit = 100)
+    {
+        var chartData = await _measurementService.GetChartDataAsync(deviceId, metricType, from, to, limit);
+        return Ok(chartData);
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create(int deviceId, [FromBody] CreateMeasurementRequest request)
     {
