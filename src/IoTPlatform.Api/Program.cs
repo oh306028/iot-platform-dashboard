@@ -90,6 +90,23 @@ try
     app.UseAuthorization();
     app.MapControllers();
 
+    using (var scope = app.Services.CreateScope())
+    {
+        var services = scope.ServiceProvider;
+        try
+        {
+            var context = services.GetRequiredService<AppDbContext>();
+            var config = services.GetRequiredService<IConfiguration>();
+            var logger = services.GetRequiredService<ILogger<Program>>();
+            await DbInitializer.InitializeAsync(context, config, logger);
+        }
+        catch (Exception ex)
+        {
+            var logger = services.GetRequiredService<ILogger<Program>>();
+            logger.LogError(ex, "An error occurred while seeding or resetting the database.");
+        }
+    }
+
     app.Run();
 }
 catch (Exception ex) when (ex is not HostAbortedException)
