@@ -1,6 +1,8 @@
 using System.Text;
 using System.Text.Json.Serialization;
+using IoTPlatform.Api.Hubs;
 using IoTPlatform.Api.Middleware;
+using IoTPlatform.Api.Services;
 using IoTPlatform.Application.Interfaces;
 using IoTPlatform.Infrastructure.Persistence;
 using IoTPlatform.Infrastructure.Services;
@@ -68,23 +70,35 @@ try
             options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
         });
 
+    builder.Services.AddSignalR()
+        .AddJsonProtocol(options =>
+        {
+            options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        });
+
+    var allowedOrigins = (builder.Configuration["CORS_ORIGINS"] ?? "http://localhost:5173,https://localhost:5173,http://127.0.0.1:5173")
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
     builder.Services.AddCors(options =>
     {
         options.AddDefaultPolicy(policy =>
         {
-            policy.AllowAnyOrigin()
+            policy.WithOrigins(allowedOrigins)
                   .AllowAnyMethod()
-                  .AllowAnyHeader();
+                  .AllowAnyHeader()
+                  .AllowCredentials();
         });
     });
 
     builder.Services.AddDbContext<AppDbContext>(options =>
         options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
+    builder.Services.AddSingleton<IRealtimeNotificationService, SignalRNotificationService>();
     builder.Services.AddScoped<IUserService, UserService>();
     builder.Services.AddScoped<IDeviceService, DeviceService>();
     builder.Services.AddScoped<IMeasurementService, MeasurementService>();
     builder.Services.AddScoped<IAlertService, AlertService>();
+    builder.Services.AddHostedService<TelemetrySimulatorService>();
 
     builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         .AddJwtBearer(options =>
@@ -99,6 +113,19 @@ try
                 ValidAudience = builder.Configuration["Jwt:Audience"],
                 IssuerSigningKey = new SymmetricSecurityKey(
                     Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Secret"]!))
+            };
+            options.Events = new JwtBearerEvents
+            {
+                OnMessageReceived = context =>
+                {
+                    var accessToken = context.Request.Query["access_token"];
+                    var path = context.HttpContext.Request.Path;
+                    if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs"))
+                    {
+                        context.Token = accessToken;
+                    }
+                    return Task.CompletedTask;
+                }
             };
         });
 
@@ -116,6 +143,7 @@ try
     app.UseAuthentication();
     app.UseAuthorization();
     app.MapControllers();
+    app.MapHub<TelemetryHub>("/hubs/telemetry");
 
     using (var scope = app.Services.CreateScope())
     {
