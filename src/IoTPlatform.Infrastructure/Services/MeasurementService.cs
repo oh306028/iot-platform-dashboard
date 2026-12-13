@@ -12,11 +12,14 @@ namespace IoTPlatform.Infrastructure.Services;
 public class MeasurementService : IMeasurementService
 {
     private readonly AppDbContext _context;
+    private readonly IRealtimeNotificationService _realtimeNotifier;
     private readonly MeasurementMapper _mapper = new();
+    private readonly AlertMapper _alertMapper = new();
 
-    public MeasurementService(AppDbContext context)
+    public MeasurementService(AppDbContext context, IRealtimeNotificationService realtimeNotifier)
     {
         _context = context;
+        _realtimeNotifier = realtimeNotifier;
     }
 
     public async Task<PagedResult<MeasurementResponse>> GetByDeviceIdAsync(
@@ -131,39 +134,54 @@ public class MeasurementService : IMeasurementService
 
         _context.Measurements.Add(measurement);
 
-        EvaluateMeasurementRules(device, measurement);
+        var triggeredAlert = EvaluateMeasurementRules(device, measurement);
 
         await _context.SaveChangesAsync();
 
-        return _mapper.ToResponse(measurement);
+        var measurementResponse = _mapper.ToResponse(measurement);
+        await _realtimeNotifier.NotifyMeasurementCreatedAsync(deviceId, measurementResponse);
+
+        if (triggeredAlert is not null)
+        {
+            triggeredAlert.Device = device;
+            await _realtimeNotifier.NotifyAlertCreatedAsync(_alertMapper.ToResponse(triggeredAlert));
+        }
+
+        return measurementResponse;
     }
 
-    private void EvaluateMeasurementRules(Device device, Measurement measurement)
+    private Alert? EvaluateMeasurementRules(Device device, Measurement measurement)
     {
         if (measurement.MetricType == MetricType.Temperature)
         {
             if (measurement.Value >= 30.0)
             {
-                _context.Alerts.Add(new Alert
+                var alert = new Alert
                 {
                     DeviceId = device.Id,
                     Severity = AlertSeverity.Critical,
                     Message = $"Krytyczna temperatura na urządzeniu '{device.Name}': {measurement.Value}{measurement.Unit} (próg: >= 30{measurement.Unit})",
                     IsAcknowledged = false,
                     CreatedAt = DateTime.UtcNow
-                });
+                };
+                _context.Alerts.Add(alert);
+                return alert;
             }
             else if (measurement.Value >= 25.0)
             {
-                _context.Alerts.Add(new Alert
+                var alert = new Alert
                 {
                     DeviceId = device.Id,
                     Severity = AlertSeverity.Warning,
                     Message = $"Ostrzeżenie o wysokiej temperaturze na urządzeniu '{device.Name}': {measurement.Value}{measurement.Unit} (próg: >= 25{measurement.Unit})",
                     IsAcknowledged = false,
                     CreatedAt = DateTime.UtcNow
-                });
+                };
+                _context.Alerts.Add(alert);
+                return alert;
             }
         }
+
+        return null;
     }
 }

@@ -10,11 +10,13 @@ namespace IoTPlatform.Infrastructure.Services;
 public class DeviceService : IDeviceService
 {
     private readonly AppDbContext _context;
+    private readonly IRealtimeNotificationService _realtimeNotifier;
     private readonly DeviceMapper _mapper = new();
 
-    public DeviceService(AppDbContext context)
+    public DeviceService(AppDbContext context, IRealtimeNotificationService realtimeNotifier)
     {
         _context = context;
+        _realtimeNotifier = realtimeNotifier;
     }
 
     public async Task<IEnumerable<DeviceResponse>> GetAllAsync()
@@ -46,7 +48,10 @@ public class DeviceService : IDeviceService
         _context.Devices.Add(device);
         await _context.SaveChangesAsync();
 
-        return _mapper.ToResponse(device);
+        var response = _mapper.ToResponse(device);
+        await _realtimeNotifier.NotifyDeviceCreatedAsync(response);
+
+        return response;
     }
 
     public async Task<DeviceResponse?> UpdateAsync(int id, UpdateDeviceRequest request)
@@ -61,7 +66,10 @@ public class DeviceService : IDeviceService
 
         await _context.SaveChangesAsync();
 
-        return _mapper.ToResponse(device);
+        var response = _mapper.ToResponse(device);
+        await _realtimeNotifier.NotifyDeviceUpdatedAsync(response);
+
+        return response;
     }
 
     public async Task<bool> DeleteAsync(int id)
@@ -72,6 +80,8 @@ public class DeviceService : IDeviceService
 
         _context.Devices.Remove(device);
         await _context.SaveChangesAsync();
+
+        await _realtimeNotifier.NotifyDeviceDeletedAsync(id);
 
         return true;
     }

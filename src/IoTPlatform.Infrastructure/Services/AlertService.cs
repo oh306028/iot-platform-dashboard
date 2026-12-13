@@ -12,11 +12,13 @@ namespace IoTPlatform.Infrastructure.Services;
 public class AlertService : IAlertService
 {
     private readonly AppDbContext _context;
+    private readonly IRealtimeNotificationService _realtimeNotifier;
     private readonly AlertMapper _mapper = new();
 
-    public AlertService(AppDbContext context)
+    public AlertService(AppDbContext context, IRealtimeNotificationService realtimeNotifier)
     {
         _context = context;
+        _realtimeNotifier = realtimeNotifier;
     }
 
     public async Task<PagedResult<AlertResponse>> GetAllAsync(
@@ -84,7 +86,10 @@ public class AlertService : IAlertService
         alert.IsAcknowledged = true;
         await _context.SaveChangesAsync();
 
-        return _mapper.ToResponse(alert);
+        var response = _mapper.ToResponse(alert);
+        await _realtimeNotifier.NotifyAlertAcknowledgedAsync(response);
+
+        return response;
     }
 
     public async Task<AlertResponse> CreateAsync(CreateAlertRequest request)
@@ -113,6 +118,9 @@ public class AlertService : IAlertService
             await _context.Entry(alert).Reference(a => a.Device).LoadAsync();
         }
 
-        return _mapper.ToResponse(alert);
+        var response = _mapper.ToResponse(alert);
+        await _realtimeNotifier.NotifyAlertCreatedAsync(response);
+
+        return response;
     }
 }
