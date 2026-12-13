@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { alertService } from '../services/alertService';
+import { useRealtime } from '../context/RealtimeContext';
 import type { Alert, AlertSeverity, PagedResult } from '../types/api';
 import {
   Bell,
@@ -16,6 +17,7 @@ import {
 
 export const AlertsPage: React.FC = () => {
   const { refreshUnread } = useOutletContext<{ refreshUnread?: () => void }>();
+  const { subscribe } = useRealtime();
   const [alerts, setAlerts] = useState<PagedResult<Alert> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +50,57 @@ export const AlertsPage: React.FC = () => {
   useEffect(() => {
     fetchAlerts();
   }, [severityFilter, ackFilter, pageNumber, pageSize]);
+
+  useEffect(() => {
+    const unsubCreated = subscribe<Alert>('AlertCreated', (newAlert) => {
+      const matchesAck =
+        ackFilter === '' || (ackFilter === 'true' ? newAlert.isAcknowledged : !newAlert.isAcknowledged);
+      const matchesSeverity = !severityFilter || severityFilter === newAlert.severity;
+
+      if (!matchesAck || !matchesSeverity) return;
+
+      setAlerts((prev) => {
+        if (!prev) return prev;
+        if (prev.items.some((a) => a.id === newAlert.id)) return prev;
+        const totalCount = prev.totalCount + 1;
+        const items = pageNumber === 1 ? [newAlert, ...prev.items].slice(0, pageSize) : prev.items;
+        return {
+          ...prev,
+          items,
+          totalCount,
+          totalPages: Math.max(1, Math.ceil(totalCount / prev.pageSize)),
+          hasNextPage: totalCount > prev.pageNumber * prev.pageSize,
+        };
+      });
+    });
+
+    const unsubAck = subscribe<Alert>('AlertAcknowledged', (ackedAlert) => {
+      setAlerts((prev) => {
+        if (!prev) return prev;
+        if (ackFilter === 'false') {
+          const filtered = prev.items.filter((a) => a.id !== ackedAlert.id);
+          const removed = filtered.length !== prev.items.length;
+          const totalCount = removed ? Math.max(0, prev.totalCount - 1) : prev.totalCount;
+          return {
+            ...prev,
+            items: filtered,
+            totalCount,
+            totalPages: Math.max(1, Math.ceil(totalCount / prev.pageSize)),
+            hasNextPage: totalCount > prev.pageNumber * prev.pageSize,
+          };
+        }
+        return {
+          ...prev,
+          items: prev.items.map((a) => (a.id === ackedAlert.id ? ackedAlert : a)),
+        };
+      });
+    });
+
+    return () => {
+      unsubCreated();
+      unsubAck();
+    };
+  }, [ackFilter, severityFilter, pageNumber, pageSize, subscribe]);
 
   const handleAcknowledge = async (id: number) => {
     try {

@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { RealtimeProvider } from './context/RealtimeContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { Layout } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
@@ -11,23 +12,25 @@ import { UsersPage } from './pages/UsersPage';
 export function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
+      <RealtimeProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
 
-          <Route element={<ProtectedRoute />}>
-            <Route element={<Layout />}>
-              <Route path="/" element={<Navigate to="/devices" replace />} />
-              <Route path="/devices" element={<DevicesPage />} />
-              <Route path="/devices/:id" element={<DeviceDetailsPage />} />
-              <Route path="/alerts" element={<AlertsPage />} />
-              <Route path="/users" element={<UsersPage />} />
+            <Route element={<ProtectedRoute />}>
+              <Route element={<Layout />}>
+                <Route path="/" element={<Navigate to="/devices" replace />} />
+                <Route path="/devices" element={<DevicesPage />} />
+                <Route path="/devices/:id" element={<DeviceDetailsPage />} />
+                <Route path="/alerts" element={<AlertsPage />} />
+                <Route path="/users" element={<UsersPage />} />
+              </Route>
             </Route>
-          </Route>
 
-          <Route path="*" element={<Navigate to="/devices" replace />} />
-        </Routes>
-      </BrowserRouter>
+            <Route path="*" element={<Navigate to="/devices" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </RealtimeProvider>
     </AuthProvider>
   );
 }

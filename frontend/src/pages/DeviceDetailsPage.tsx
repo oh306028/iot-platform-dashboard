@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { deviceService } from '../services/deviceService';
 import { measurementService } from '../services/measurementService';
+import { useRealtime } from '../context/RealtimeContext';
 import { MeasurementChart } from '../components/MeasurementChart';
 import type { Device, Measurement, CreateMeasurementRequest, MetricType, PagedResult, MeasurementChartPoint } from '../types/api';
 import {
@@ -26,6 +27,7 @@ import {
 export const DeviceDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const deviceId = parseInt(id || '0', 10);
+  const { connectionState, joinDeviceGroup, leaveDeviceGroup, subscribe } = useRealtime();
 
   const [device, setDevice] = useState<Device | null>(null);
   const [latestMeasurements, setLatestMeasurements] = useState<Measurement[]>([]);
@@ -142,6 +144,71 @@ export const DeviceDetailsPage: React.FC = () => {
     }
   }, [deviceId, pageNumber, pageSize, selectedMetric]);
 
+  useEffect(() => {
+    if (!deviceId) return;
+    joinDeviceGroup(deviceId);
+    return () => {
+      leaveDeviceGroup(deviceId);
+    };
+  }, [deviceId, joinDeviceGroup, leaveDeviceGroup]);
+
+  useEffect(() => {
+    if (!deviceId) return;
+
+    const unsubMeasurement = subscribe<Measurement>('MeasurementReceived', (incoming) => {
+      if (incoming.deviceId !== deviceId) return;
+
+      setLatestMeasurements((prev) => {
+        const exists = prev.some((m) => m.metricType === incoming.metricType);
+        if (exists) {
+          return prev.map((m) => (m.metricType === incoming.metricType ? incoming : m));
+        }
+        return [...prev, incoming];
+      });
+
+      if (incoming.metricType === chartMetric) {
+        const nextPoint: MeasurementChartPoint = {
+          timestamp: incoming.timestamp,
+          value: incoming.value,
+          unit: incoming.unit,
+          metricType: incoming.metricType,
+          metricTypeName: incoming.metricTypeName,
+        };
+        setChartPoints((prev) => {
+          const updated = [...prev, nextPoint];
+          return updated.length > chartLimit ? updated.slice(updated.length - chartLimit) : updated;
+        });
+      }
+
+      if (pageNumber === 1 && (!selectedMetric || selectedMetric === incoming.metricType)) {
+        setPagedMeasurements((prev) => {
+          if (!prev) return prev;
+          if (prev.items.some((item) => item.id === incoming.id)) return prev;
+          const items = [incoming, ...prev.items].slice(0, pageSize);
+          const totalCount = prev.totalCount + 1;
+          return {
+            ...prev,
+            items,
+            totalCount,
+            totalPages: Math.max(1, Math.ceil(totalCount / prev.pageSize)),
+            hasNextPage: totalCount > prev.pageSize,
+          };
+        });
+      }
+    });
+
+    const unsubDeviceUpdated = subscribe<Device>('DeviceUpdated', (updatedDevice) => {
+      if (updatedDevice.id === deviceId) {
+        setDevice(updatedDevice);
+      }
+    });
+
+    return () => {
+      unsubMeasurement();
+      unsubDeviceUpdated();
+    };
+  }, [deviceId, chartMetric, chartLimit, pageNumber, pageSize, selectedMetric, subscribe]);
+
   const handleMetricTypeChange = (type: MetricType) => {
     setNewMetricType(type);
     setNewUnit(metricUnits[type] || '');
@@ -160,10 +227,12 @@ export const DeviceDetailsPage: React.FC = () => {
       };
       await measurementService.create(deviceId, req);
       setIsAddModalOpen(false);
-      fetchData();
-      fetchHistory();
-      if (newMetricType === chartMetric) {
-        fetchChartData();
+      if (connectionState !== 'connected') {
+        fetchData();
+        fetchHistory();
+        if (newMetricType === chartMetric) {
+          fetchChartData();
+        }
       }
     } catch (err: any) {
       setAddError(err.message || 'Nie udało się dodać pomiaru.');

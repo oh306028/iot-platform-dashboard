@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { deviceService } from '../services/deviceService';
+import { useRealtime } from '../context/RealtimeContext';
 import type { Device, CreateDeviceRequest } from '../types/api';
 import { Cpu, Plus, CheckCircle, XCircle, ChevronRight, Activity, Search } from 'lucide-react';
 
 export const DevicesPage: React.FC = () => {
+  const { subscribe } = useRealtime();
   const [devices, setDevices] = useState<Device[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +35,26 @@ export const DevicesPage: React.FC = () => {
   useEffect(() => {
     fetchDevices();
   }, []);
+
+  useEffect(() => {
+    const unsubCreated = subscribe<Device>('DeviceCreated', (created) => {
+      setDevices((prev) => (prev.some((d) => d.id === created.id) ? prev : [...prev, created]));
+    });
+
+    const unsubUpdated = subscribe<Device>('DeviceUpdated', (updated) => {
+      setDevices((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+    });
+
+    const unsubDeleted = subscribe<number>('DeviceDeleted', (deletedId) => {
+      setDevices((prev) => prev.filter((d) => d.id !== deletedId));
+    });
+
+    return () => {
+      unsubCreated();
+      unsubUpdated();
+      unsubDeleted();
+    };
+  }, [subscribe]);
 
   const handleCreateDevice = async (e: React.FormEvent) => {
     e.preventDefault();
